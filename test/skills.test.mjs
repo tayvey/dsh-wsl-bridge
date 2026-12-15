@@ -1,36 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { uncPath } from '../lib/paths.js'
 import { harness } from './harness.mjs'
 import { createProject, verifySkill } from './verify-tools.mjs'
-
-// Exercise DSH's actual remote filesystem provider with a private Linux HOME.
-function linuxTransport(home) {
-  return {
-    async open() {
-      const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/daemon.js'))
-      // Give the daemon standard pipes like wsl.exe. Node's default socket
-      // pairs can look closed inside Linux environments that restrict sockets.
-      const child = spawn('/bin/bash', ['-o', 'pipefail', '-c', 'cat | "$@" | cat', 'test-host',
-        process.execPath, daemon, 'serve', '--stdio'], {
-        env: { ...process.env, HOME: home }, stdio: ['pipe', 'pipe', 'inherit'],
-      })
-      const ended = new Promise(resolve => {
-        child.once('error', resolve)
-        child.once('close', code => resolve(new Error('Linux test host exited: ' + code)))
-      })
-      return {
-        input: child.stdout, output: child.stdin, security: { kind: 'authenticated-transport' },
-        ended, close: () => child.stdin.end(),
-      }
-    },
-  }
-}
+import { linuxTransport } from './linux-transport.mjs'
 
 test('WSL catalog, slash commands and skill tool agree on both Linux home roots and project overrides',
   { skip: process.platform !== 'linux' }, async t => {

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Button, IconFolderCloseRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { route, type ConnectionStatus, type Directory } from './shared.js'
-import { remoteFolder } from './workspace-icons.js'
+import { arrowStyle, arrows, remoteFolder } from './workspace-icons.js'
 
 export const directoryFlows = [
   'sidebar.workspaces.directoryFlow',
@@ -18,7 +18,7 @@ interface DirectoryOwner {
 }
 
 export interface DirectoryFlowProps extends DirectoryOwner {
-  renderFactorySlot(name: 'directory.browser', props: DirectoryOwner, options: { fallback: null }): React.ReactNode
+  renderFactorySlot(name: 'directory.browser' | 'directory.browser.native', props: DirectoryOwner, options: { fallback: null }): React.ReactNode
 }
 
 async function request<T>(signal: AbortSignal, body?: object): Promise<T> {
@@ -40,7 +40,10 @@ export function DirectoryFlow(props: DirectoryFlowProps) {
 function Picker({ renderFactorySlot, open, busy, onPicked, onCancel, onError }: DirectoryFlowProps) {
   const [mode, setMode] = React.useState<'local' | 'wsl'>()
   if (mode === 'local') {
-    return renderFactorySlot('directory.browser', { open, busy, onPicked, onCancel, onError }, { fallback: null })
+    // DSH Desktop overrides the web host's choice when the preload bridge is present.
+    const desktop = (window as Window & { __DSH_DIRECTORY_PICKER__?: { pick?: unknown } }).__DSH_DIRECTORY_PICKER__
+    const factory = typeof desktop?.pick === 'function' ? 'directory.browser.native' : 'directory.browser'
+    return renderFactorySlot(factory, { open, busy, onPicked, onCancel, onError }, { fallback: null })
   }
   if (mode === 'wsl') {
     return <WslPicker onBack={() => setMode(undefined)} {...{ busy, onPicked, onCancel }} />
@@ -53,7 +56,10 @@ function Picker({ renderFactorySlot, open, busy, onPicked, onCancel, onError }: 
       </Button>
       <Button disabled={busy} onClick={() => setMode('wsl')}>
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={remoteFolder} /></svg>
+          strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d={remoteFolder} />
+          <path d={arrows} stroke="var(--dsh-wsl-arrows)" strokeWidth="2.2" />
+        </svg>
         WSL 2 工作区
       </Button>
     </div>
@@ -213,6 +219,7 @@ function WslPicker({ onBack, onPicked, onCancel, busy: adopting }: Pick<Director
 }
 
 const pickerStyle = `
+${arrowStyle}
 .dsh-wsl-choices { display: grid; gap: 4px }
 .dsh-wsl-choices button, .dsh-wsl-folders button { justify-content: flex-start; gap: 10px; width: 100% }
 .dsh-wsl-choices button { height: 42px; padding: 0 10px }

@@ -22,7 +22,7 @@ export function bindSkillCatalog(ctx: Context, workspaces: Pick<Workspaces, 'reg
       return items.filter(({ resourceBase: base }) =>
         !base || base.kind === 'url' || (base.kind === 'directory' && base.host === host))
         .map(skill => {
-          // The desktop preview reads files through Windows. The skill tool
+          // Give the preview service a distro-qualified address. The skill tool
           // and slash invocation still use the unmodified Linux registry.
           if (skill.resourceBase?.kind !== 'directory' || !skill.path?.startsWith('/')) return skill
           try {

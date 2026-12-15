@@ -1,6 +1,6 @@
 {
   "name": "dsh-wsl-bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "description": "在 DSH Windows 桌面版添加 WSL 2 工作区，在发行版内运行 Bash、文件工具和技能",
   "type": "module",
@@ -48,6 +48,7 @@
     "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-connection": "0.3.0-rc.2",
     "@deepseek-ai/dsh-exec-host": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs": "0.3.0-rc.2",
     "@deepseek-ai/dsh-fs-local": "0.3.0-rc.2",
     "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
     "@deepseek-ai/dsh-pwsh-local": "0.3.0-rc.2",
@@ -71,6 +72,7 @@
     "@deepseek-ai/dsh-tool-pwsh": "0.3.0-rc.2",
     "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.2",
     "@deepseek-ai/dsh-tool-skill": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-util-file-operations": "0.3.0-rc.2",
     "@deepseek-ai/dsh-workspace": "0.3.0-rc.2",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
@@ -90,7 +92,8 @@
     "@deepseek-ai/dsh-scope": ">=0.3.0-rc.2 <0.4.0",
     "@deepseek-ai/dsh-subprocess": ">=0.3.0-rc.2 <0.4.0",
     "@deepseek-ai/dsh-tool-bash": ">=0.3.0-rc.2 <0.4.0",
-    "@deepseek-ai/dsh-tool-exec-host": ">=0.3.0-rc.2 <0.4.0"
+    "@deepseek-ai/dsh-tool-exec-host": ">=0.3.0-rc.2 <0.4.0",
+    "@deepseek-ai/dsh-util-file-operations": ">=0.3.0-rc.2 <0.4.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -109,6 +112,9 @@
       "optional": true
     },
     "@deepseek-ai/dsh-tool-exec-host": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-util-file-operations": {
       "optional": true
     }
   }

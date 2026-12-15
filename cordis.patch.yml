@@ -4,15 +4,15 @@
   name: '@deepseek-ai/dsh-api-gateway'
   isolate:
     skills: dsh-wsl-catalog
+- id: workspace-files
+  name: '@deepseek-ai/dsh-api-workspace-files'
+  isolate:
+    fs: dsh-wsl-previews
 - id: agent-loop
   name: '@deepseek-ai/dsh-agent-loop'
   isolate:
     subprocess: dsh-wsl-terminals
 - insert:
-    - id: exec-host
-      name: '@deepseek-ai/dsh-exec-host'
-      config:
-        connectTimeoutMs: 300000
     - id: tool-exec-host
       name: '@deepseek-ai/dsh-tool-exec-host'
       config:
@@ -22,4 +22,5 @@
       name: dsh-wsl-bridge
       isolate:
         skills: dsh-wsl-catalog
+        fs: dsh-wsl-previews
         subprocess: dsh-wsl-terminals

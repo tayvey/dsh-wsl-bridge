@@ -3,12 +3,14 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import { z } from 'zod'
 import { pluginId, route } from './shared.js'
 import { bindSessions } from './sessions.js'
+import { bindPreviews } from './preview.js'
+import { WslExecHosts } from './file-tools.js'
 import { Workspaces } from './workspaces.js'
 import { bindSkillCatalog } from './catalog.js'
 import { bindTerminals } from './terminal.js'
 
 export const name = pluginId
-export const inject = ['connection', 'workspaceRegistry', 'execHosts', 'toolExecHosts', 'workingDirectory', 'agents', 'tools']
+export const inject = ['connection', 'workspaceRegistry', 'workingDirectory', 'agents', 'tools']
 
 const distro = z.string().min(1).max(256)
 const action = z.union([z.object({
@@ -44,12 +46,14 @@ export function controller(workspaces: Workspaces) {
 }
 
 export async function apply(ctx: Context) {
+  new WslExecHosts(ctx, { ...WslExecHosts.Config(), connectTimeoutMs: 300_000 })
   const workspaces = new Workspaces(ctx)
   ctx.effect(() => () => workspaces.dispose(), 'dsh-wsl-bridge: execution hosts')
   if (process.platform === 'win32') {
     bindSkillCatalog(ctx, workspaces)
+    bindPreviews(ctx, workspaces)
     bindTerminals(ctx)
-    bindSessions(ctx, workspaces)
+    ctx.inject(['toolExecHosts'], scope => bindSessions(scope, workspaces))
     await workspaces.migrateTitles().catch(error => ctx.logger.warn('无法读取旧版工作区名称 %s', String(error)))
   }
   ctx.connection.fetch.register({

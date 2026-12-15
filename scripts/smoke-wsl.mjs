@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { hostId, uncPath, wslTarget } from '../lib/paths.js'
@@ -34,6 +34,28 @@ try {
   assert.equal((await h.ctx.workspaceRegistry.create((await pick()).path)).id, workspace.id)
   const agent = await h.agent(workspace.path)
   await workspace.attachSession(agent.id)
+  const previews = h.previews
+  assert.notEqual(previews, h.ctx.fs)
+  const root = await previews.resolve(workspace.path, { signal })
+  const file = await previews.resolve('note.txt', { cwd: workspace.path, signal })
+  assert(previews.contains(root, file))
+  assert((await previews.listDir(root, signal)).some(entry => entry.name === 'note.txt'))
+  assert.equal((await Array.fromAsync(await previews.streamText(file, signal))).join(''), 'linux fixture\n')
+  assert.equal(Buffer.from(await previews.readByteRange(file, { offset: 6, length: 7 }, signal)).toString(), 'fixture')
+  const event = Promise.withResolvers()
+  const unwatch = await previews.watch(root, error => error ? event.reject(error) : event.resolve(), signal)
+  try {
+    const watched = join(project, 'watch.txt')
+    await writeFile(watched, 'change from Windows')
+    await Promise.race([event.promise, new Promise((_, reject) => {
+      AbortSignal.timeout(5000).addEventListener('abort', () => reject(new Error('No Linux watch event')))
+    })])
+    assert.equal((await previews.stat(file, signal)).type, 'file')
+  } finally {
+    await unwatch()
+  }
+  const native = await previews.resolve(stateDir, { signal })
+  assert.equal(previews.processPath(native), h.ctx.fs.processPath(await h.ctx.fs.resolve(stateDir, { signal })))
   const local = await h.agent(stateDir)
   assert.equal(h.ctx.workingDirectory.host(local.session), undefined)
   assert(h.ctx.tools.get('pwsh', local) && !h.ctx.tools.get('bash', local))

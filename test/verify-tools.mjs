@@ -80,6 +80,10 @@ export async function verifyTools(h, agent, distro, cwd, diskPath, hasRg) {
   assert.equal(await readFile(join(diskPath, 'output.txt'), 'utf8'), 'edited in linux\n')
   await call('apply_patch', { input: '*** Begin Patch\n*** Add File: patched.txt\n+patched in WSL\n*** End Patch' })
   assert.match(await readFile(join(diskPath, 'patched.txt'), 'utf8'), /patched in WSL/)
+  const original = 'unchanged\r\n'.repeat(2000) + 'previous\r\n'
+  await call('write', { file_path: 'existing.txt', content: original })
+  await call('apply_patch', { input: '*** Begin Patch\n*** Update File: existing.txt\n@@\n-previous\n+updated\n*** End Patch' })
+  assert.equal(await readFile(join(diskPath, 'existing.txt'), 'utf8'), original.replace('previous', 'updated'))
   if (hasRg) {
     assert.match(await call('glob', { pattern: '**/*.txt' }), /output\.txt/)
     assert.match(await call('grep', { pattern: 'edited in linux' }), /output\.txt/)

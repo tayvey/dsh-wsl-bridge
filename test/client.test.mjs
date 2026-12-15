@@ -105,7 +105,7 @@ async function renderSettings(t, { github = () => new Response(null, { status: 4
     open: true, busy: false, onPicked: path => picked.push(path), onCancel: () => picked.push(null),
     onError: assert.fail,
     renderFactorySlot(name, props, options) {
-      assert.equal(name, 'directory.browser')
+      assert.equal(name, window.__DSH_DIRECTORY_PICKER__ ? 'directory.browser.native' : 'directory.browser')
       assert.deepEqual(options, { fallback: null })
       const { renderFactorySlot, ...expected } = owner
       assert.deepEqual(props, expected)
@@ -121,6 +121,7 @@ async function renderSettings(t, { github = () => new Response(null, { status: 4
 test('all native workspace entry points can delegate to the original picker without probing WSL', async t => {
   const { requests, flow, click, picked } = await renderSettings(t)
   assert.equal(document.querySelector('input'), null)
+  window.__DSH_DIRECTORY_PICKER__ = { pick() {} }
   for (const name of flows) {
     await flow(name)
     assert.equal(document.querySelector('[role=dialog]').ariaLabel, '添加工作区')
@@ -129,10 +130,53 @@ test('all native workspace entry points can delegate to the original picker with
     await flow(name, { open: false })
     assert.equal(document.body.textContent, '')
   }
+  delete window.__DSH_DIRECTORY_PICKER__
+  await flow()
+  await click('本机文件夹')
+  assert.equal(document.body.textContent, 'native picker')
+  await flow(flows[0], { open: false })
   await flow()
   await click('关闭')
   assert.deepEqual(picked, [null])
   assert.deepEqual(requests, [])
+})
+
+test('the native conversation picker keeps its callbacks and marks the selected ID and filtered rows by path', async t => {
+  const { entries, root, setWorkspaces } = await renderSettings(t)
+  const items = [
+    { workspaceId: 'a', title: 'demo', path: '//wsl$/Arch/home/demo' },
+    { workspaceId: 'b', title: 'demo', path: 'D:/demo' },
+    { workspaceId: 'c', title: 'unique', path: '//wsl.localhost/Arch/tmp' },
+  ]
+  setWorkspaces(items)
+  const anchor = document.createElement('button')
+  const menu = document.createElement('div')
+  menu.dataset.menuMaterial = 'translucent'
+  const row = (title, path) => '<button role="menuitem"><span><svg data-icon="dsw-icon-folder-close-regular"></svg></span>' +
+    (path ? '<span title="' + path + '">' + title + ' suffix</span>' : title) + '</button>'
+  const add = '<button role="menuitem"><svg data-icon="dsw-icon-plus-outline-regular"></svg></button>'
+  menu.innerHTML = row('demo', items[0].path) + row('demo', items[1].path) + row('unique') + add
+  document.body.append(anchor, menu)
+  const owner = { open: true, selectedId: 'a', anchorRef: { current: anchor }, onPick() {}, onClose() {} }
+  const render = () => act(async () => root.render(React.createElement(entries['conversation.hero.workspace'], {
+    ...owner, useWorkspaces: select => select({ items }),
+    renderFactorySlot(name, input) {
+      assert.equal(name, 'workspace.picker')
+      assert.deepEqual(input, owner)
+      return null
+    },
+  })))
+  await render()
+  const marked = element => element.hasAttribute('data-dsh-wsl-folder')
+  assert(marked(anchor))
+  assert.deepEqual([...menu.children].map(marked), [true, false, true, false])
+  menu.innerHTML = row('demo', items[1].path) + row('unique') + add
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual([...menu.children].map(marked), [false, true, false])
+  owner.open = false
+  owner.selectedId = 'b'
+  await render()
+  assert(!document.querySelector('[data-dsh-wsl-folder]'))
 })
 
 test('without directory picker access the plugin leaves all directory flows alone', async t => {

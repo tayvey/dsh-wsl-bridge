@@ -4,7 +4,7 @@ import { copyFile, readFile } from 'node:fs/promises'
 const { name, version, dsh } = JSON.parse(await readFile('package.json', 'utf8'))
 
 await build({
-  entryPoints: ['src/index.ts', 'src/bootstrap.ts', 'src/catalog.ts', 'src/paths.ts', 'src/transport.ts', 'src/workspaces.ts', 'src/sessions.ts', 'src/shared.ts', 'src/terminal.ts'],
+  entryPoints: ['src/index.ts', 'src/bootstrap.ts', 'src/catalog.ts', 'src/paths.ts', 'src/transport.ts', 'src/workspaces.ts', 'src/preview.ts', 'src/watch.ts', 'src/file-tools.ts', 'src/sessions.ts', 'src/shared.ts', 'src/terminal.ts'],
   outdir: 'lib', platform: 'node', format: 'esm', target: 'node24',
 })
 await copyFile('src/launch.sh', 'lib/launch.sh')

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { pluginId } from './shared.js'
 import { DirectoryFlow, directoryFlows, type DirectoryFlowProps } from './picker.js'
-import { bindWorkspaceIcons, type WorkspaceSource } from './workspace-icons.js'
+import { bindWorkspaceIcons, ConversationPicker, type ConversationPickerProps, type WorkspaceSource } from './workspace-icons.js'
 import { createUpdates, currentVersion, type PluginManager, type ReleaseNotes, type ReleaseTag, type Updates } from './updates.js'
 
 const accent = 'var(--dsw-alias-accent-primary, #3569df)'
@@ -129,7 +129,7 @@ interface ClientContext {
   remoteAccess: { whenAccess(action: string, mount: () => Iterable<() => void>): void }
   slots: {
     inject(name: string, mount: () => () => void): () => void
-    register(info: { name: string; priority: number }, component: React.ComponentType<DirectoryFlowProps>): () => void
+    register<P extends DirectoryFlowProps | ConversationPickerProps>(info: { name: string; priority: number }, component: React.ComponentType<P>): () => void
     register<P extends object>(info: { name: string; id: string; order?: number; label?: string },
       component: React.ComponentType<P>): () => void
   }
@@ -139,6 +139,8 @@ export const inject = ['slots', 'workspaces', 'remoteAccess']
 export function apply(ctx: ClientContext) {
   ctx.effect(() => bindWorkspaceIcons(ctx.workspaces.list), 'dsh-wsl-bridge: workspace icons')
   ctx.remoteAccess.whenAccess('directoryPicker/pick', function* () {
+    yield ctx.slots.inject('conversation.hero.workspace', () =>
+      ctx.slots.register({ name: 'conversation.hero.workspace', priority: -10 }, ConversationPicker))
     for (const name of directoryFlows) {
       yield ctx.slots.inject(name, () => ctx.slots.register({ name, priority: -10 }, DirectoryFlow))
     }

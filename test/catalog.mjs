@@ -15,15 +15,17 @@ const entries = patch.flatMap(entry => entry.insert ?? [entry])
 export function catalogContexts(ctx) {
   const labels = new Map()
   function isolate(id) {
-    const label = entries.find(entry => entry.id === id)?.isolate?.skills
-    if (!label) return ctx
-    if (!labels.has(label)) labels.set(label, Symbol(label))
-    return ctx.isolate('skills', labels.get(label))
+    let scope = ctx
+    for (const [service, label] of Object.entries(entries.find(entry => entry.id === id)?.isolate ?? {})) {
+      if (!labels.has(label)) labels.set(label, Symbol(label))
+      scope = scope.isolate(service, labels.get(label))
+    }
+    return scope
   }
   new SessionSkillCatalog(isolate('session-controller'))
   const gateway = isolate('typert-gateway')
   return {
-    bridge: isolate('dsh-wsl-bridge'),
+    bridge: isolate('dsh-wsl-bridge'), isolate,
     catalog: () => gateway.extend({ invocation: { namespace: 'skills', method: 'list' } }).get('sessionSkillCatalog'),
   }
 }
