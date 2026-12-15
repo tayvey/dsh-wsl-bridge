@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WSL 2 工作区",
+    "description": "在 Windows 版 DSH 中添加 WSL 2 工作区，在所选 Linux 发行版中执行命令、读写文件并加载技能。"
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "name": "dsh-wsl-bridge",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "在 DSH Windows 桌面版添加 WSL 2 工作区，在发行版内运行 Bash、文件工具和技能",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "locale/*.json",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "win32"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
+    "test:wsl": "node scripts/smoke-wsl.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-agent-loop-testkit": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-exec-host": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-pwsh-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-pwsh-sandbox": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-sandbox-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-sandbox-policy": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-shell-env": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage-json": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-subprocess-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-bash": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-exec-host": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-fs": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-fs-search": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-pwsh": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-skill": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-workspace": "0.3.0-rc.2",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "esbuild": "^0.27.3",
+    "jsdom": "^26.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "~5.9.3"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-exec-host": ">=0.3.0-rc.2 <0.4.0",
+    "@deepseek-ai/dsh-scope": ">=0.3.0-rc.2 <0.4.0",
+    "@deepseek-ai/dsh-subprocess": ">=0.3.0-rc.2 <0.4.0",
+    "@deepseek-ai/dsh-tool-bash": ">=0.3.0-rc.2 <0.4.0",
+    "@deepseek-ai/dsh-tool-exec-host": ">=0.3.0-rc.2 <0.4.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-exec-host": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-scope": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-subprocess": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-bash": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-exec-host": {
+      "optional": true
+    }
+  }
+}

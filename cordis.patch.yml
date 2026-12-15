@@ -1,0 +1,25 @@
+# The desktop skill picker reads skills.list through the session controller.
+# Only this consumer needs the UNC-to-host lookup adapter.
+- id: session-controller
+  name: '@deepseek-ai/dsh-api-session-controller'
+  isolate:
+    skills: dsh-wsl-catalog
+- id: agent-loop
+  name: '@deepseek-ai/dsh-agent-loop'
+  isolate:
+    subprocess: dsh-wsl-terminals
+- insert:
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+      config:
+        connectTimeoutMs: 300000
+    - id: tool-exec-host
+      name: '@deepseek-ai/dsh-tool-exec-host'
+      config:
+        style: switch
+        allowHostSwitch: false
+    - id: dsh-wsl-bridge
+      name: dsh-wsl-bridge
+      isolate:
+        skills: dsh-wsl-catalog
+        subprocess: dsh-wsl-terminals

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WSL 2 Workspaces",
+    "description": "Add WSL 2 workspaces to DSH on Windows. Run commands, access files, and load skills in the selected Linux distribution."
+  }
+}
