@@ -65,11 +65,38 @@ test('directory checks are read-only and use the Linux home, not the Windows hom
   assert.deepEqual(requests[0].options.sandbox, { mode: 'read-only', workspaceRoot: '/home/me' })
 })
 
+test('pick validates without registering and returns an existing UNC spelling for native adoption', async () => {
+  const { workspaces, rows } = fixture()
+  const pick = () => workspaces.pick('Arch', '/link', AbortSignal.timeout(1000))
+  assert.equal((await pick()).path, String.raw`\\wsl.localhost\Arch\home\me\project`)
+  assert.deepEqual(rows, [])
+  const existing = { path: '//wsl$/Arch/home/me/project', title: '我的项目' }
+  rows.push(existing)
+  assert.equal((await pick()).path, existing.path)
+  assert.equal(existing.title, '我的项目')
+  await assert.rejects(workspaces.pick('Arch', '/missing', AbortSignal.timeout(1000)), /ENOENT/)
+})
+
+test('only the old auto-generated title of a WSL workspace is migrated, without starting Linux', async () => {
+  const { workspaces, rows, registrations } = fixture()
+  const changes = []
+  const row = (path, title) => ({ path, title, async setTitle(value) { changes.push(value); this.title = value } })
+  rows.push(row('//wsl$/Arch/home/demo', 'demo · WSL Arch'),
+    row('//wsl.localhost/Ubuntu/tmp/demo', '自定义 · WSL Ubuntu'),
+    row('D:/demo', 'demo · WSL Arch'), row('//wsl.localhost/Arch/', '/ · WSL Arch'))
+  await workspaces.migrateTitles()
+  await workspaces.migrateTitles()
+  assert.deepEqual(changes, ['demo', '/'])
+  assert.deepEqual(rows.map(row => row.title), ['demo', '自定义 · WSL Ubuntu', 'demo · WSL Arch', '/'])
+  assert.equal(registrations.size, 0)
+})
+
 test('parallel adds, aliases, symlinks and multiple distributions retain workspace identity', async () => {
   const { workspaces, rows, registrations } = fixture()
   const add = (name, path) => workspaces.add(name, path, AbortSignal.timeout(1000))
   const results = await Promise.all([add('Arch', '/link'), add('Arch', '~/project')])
   assert.equal(results.filter(r => r.created).length, 1)
+  assert.equal(rows[0].title, 'project')
   assert.equal(rows[0].path, '\\\\wsl.localhost\\Arch\\home\\me\\project')
   rows[0].path = rows[0].path.replace('wsl.localhost', 'wsl$')
   assert.equal((await add('Arch', '~/project')).created, false)

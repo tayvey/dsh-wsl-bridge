@@ -40,6 +40,22 @@ export async function verifyTerminal(agent, path, cwd) {
   }
 }
 
+export async function verifySkill(h, agent, name, directory) {
+  const signal = AbortSignal.timeout(30000)
+  const messages = [createUserMessage({ content: [{ type: 'text', text: '/' + name }], source: { kind: 'user' } })]
+  const decision = await agentEvents(h.ctx, agent).waterfall('agent/pre-step', {
+    modelSelection: { provider: 'mock', model: 'mock' }, messages, turn: 1, step: 1, signal,
+  }, async () => ({ kind: 'enter', messages }))
+  assert.equal(decision.kind, 'enter')
+  assert(decision.messages.some(m => m.source.kind === 'skill-catalog' && JSON.stringify(m).includes(name)))
+  const invocation = decision.messages.find(m => m.source.kind === 'skill-invocation' && m.source.name === name)
+  assert(invocation && JSON.stringify(invocation.content).includes(directory), 'slash command uses Linux resources')
+  const skill = await h.call(agent, 'skill', { name })
+  assert.equal(skill.error, false)
+  assert(skill.text.includes(directory), 'skill tool uses Linux resources')
+  return skill.text
+}
+
 export async function verifyTools(h, agent, distro, cwd, diskPath, hasRg) {
   const { ctx } = h
   assert.deepEqual(ctx.workingDirectory.host(agent.session), { id: hostId(distro), cwd })
@@ -50,13 +66,7 @@ export async function verifyTools(h, agent, distro, cwd, diskPath, hasRg) {
   assert(prompt.contexts.some(entry => entry.name === 'working-directory:current' && entry.text.includes(cwd)))
   assert(prompt.sections.some(section => section.text.includes('Linux in WSL 2')))
   assert(!prompt.sections.some(section => section.text.includes('On Windows a killed process')))
-  const messages = [createUserMessage({ content: [{ type: 'text', text: '/wsl-smoke' }], source: { kind: 'user' } })]
-  const decision = await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-    modelSelection: { provider: 'mock', model: 'mock' }, messages, turn: 1, step: 1, signal,
-  }, async () => ({ kind: 'enter', messages }))
-  assert.equal(decision.kind, 'enter')
-  assert(decision.messages.some(m => m.source.kind === 'skill-catalog' && JSON.stringify(m).includes('wsl-smoke')))
-  assert(decision.messages.some(m => m.source.kind === 'skill-invocation' && JSON.stringify(m.content).includes('WSL skill content.')))
+  assert.match(await verifySkill(h, agent, 'wsl-smoke', cwd + '/.agents/skills/wsl-smoke'), /WSL skill content/)
   const call = async (name, args) => {
     const result = await h.call(agent, name, args)
     assert.equal(result.error, false, name + ': ' + result.text)
@@ -74,9 +84,6 @@ export async function verifyTools(h, agent, distro, cwd, diskPath, hasRg) {
     assert.match(await call('glob', { pattern: '**/*.txt' }), /output\.txt/)
     assert.match(await call('grep', { pattern: 'edited in linux' }), /output\.txt/)
   }
-  const skill = await call('skill', { name: 'wsl-smoke' })
-  assert.match(skill, /WSL skill content/)
-  assert(skill.includes(cwd + '/.agents/skills/wsl-smoke'), skill)
   // DSH must refuse local execution if another plugin drops the selection.
   agent.session.append('workspace-root/change', { cwd: ctx.workingDirectory.get(agent.session) })
   const refused = await h.call(agent, 'bash', { command: 'pwd', description: 'Check host guard' })

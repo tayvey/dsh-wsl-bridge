@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, mkdtemp, rm } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { hostId, uncPath, wslTarget } from '../lib/paths.js'
 import { listDistributions } from '../lib/transport.js'
 import { harness } from '../test/harness.mjs'
-import { createProject, verifyTerminal, verifyTools } from '../test/verify-tools.mjs'
+import { createProject, verifySkill, verifyTerminal, verifyTools } from '../test/verify-tools.mjs'
 
 const signal = AbortSignal.timeout(90_000)
 const names = await listDistributions(signal)
@@ -26,11 +26,12 @@ try {
     const additional = await browse(process.argv[3])
     assert.equal(additional.path, process.argv[3])
   }
-  const add = () => h.request({ op: 'add', distro, path: cwd }, signal)
-  const result = await add()
-  assert.equal(result.created, true)
-  assert.equal((await add()).created, false)
-  const workspace = h.ctx.workspaceRegistry.list()[0]
+  const pick = () => h.request({ op: 'pick', distro, path: cwd }, signal)
+  const result = await pick()
+  assert.equal(h.ctx.workspaceRegistry.list().length, 0)
+  const workspace = await h.ctx.workspaceRegistry.create(result.path)
+  assert.equal(workspace.title, basename(project))
+  assert.equal((await h.ctx.workspaceRegistry.create((await pick()).path)).id, workspace.id)
   const agent = await h.agent(workspace.path)
   await workspace.attachSession(agent.id)
   const local = await h.agent(stateDir)
@@ -47,8 +48,17 @@ try {
   const userSkills = skills.filter(s => s.path?.startsWith(listing.home + '/.agents/skills/') || s.path?.startsWith(listing.home + '/.dsh/skills/'))
   assert(skills.some(s => s.name === 'wsl-smoke'))
   const menu = await h.catalog().list({ cwd: workspace.path, scope: agent, signal })
-  assert(menu.some(s => s.name === 'wsl-smoke' && s.path.startsWith(cwd + '/')))
-  for (const skill of userSkills) assert(menu.some(item => item.path === skill.path))
+  const verifyMenu = async items => {
+    for (const skill of skills.filter(s => s.name === 'wsl-smoke' || userSkills.includes(s))) {
+      const item = items.find(s => s.name === skill.name)
+      assert(item?.path)
+      assert.deepEqual(wslTarget(item.path), { distro, cwd: skill.path })
+      await access(item.path)
+    }
+  }
+  await verifyMenu(menu)
+  const global = userSkills.find(s => s.invocation.modelInvocable && s.invocation.userInvocable)
+  if (global) await verifySkill(h, agent, global.name, global.resourceBase.path)
   assert.deepEqual(await h.catalog().list({ cwd: stateDir, scope: local, signal }),
     await h.ctx.skills.list({ cwd: stateDir, scope: local, signal }))
   await verifyTools(h, agent, distro, cwd, project, listing.ripgrep)
@@ -56,12 +66,15 @@ try {
   assert.equal(h.ctx.workingDirectory.host(agent.session)?.id, hostId(distro))
   const sessionId = agent.id
   await h.ctx.sessions.flush(agent.session)
+  await workspace.setTitle(basename(project) + ' · WSL ' + distro)
   const switches = agent.session.snapshotEvents().filter(e => e.type === 'workspace-root/change').length
   await h.close()
   h = await harness({ stateDir })
-  assert(h.ctx.workspaceRegistry.list().some(w => w.path === result.path && w.sessionIds.includes(sessionId)))
+  const restored = h.ctx.workspaceRegistry.list().find(w => w.path === result.path)
+  assert(restored?.sessionIds.includes(sessionId))
+  assert.equal(restored.title, basename(project))
   const cold = await h.catalog().list({ cwd: result.path, signal })
-  assert(cold.some(s => s.name === 'wsl-smoke'))
+  await verifyMenu(cold)
   const resumed = (await h.ctx.agents.resume({ resumeSessionId: sessionId })).agent
   assert.equal(resumed.session.snapshotEvents().filter(e => e.type === 'workspace-root/change').length, switches)
   assert.deepEqual(h.ctx.workingDirectory.host(resumed.session), { id: hostId(distro), cwd })

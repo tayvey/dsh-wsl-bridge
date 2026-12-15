@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { matchWslPath } from './shared.js'
 
 export type Target = { distro: string; cwd: string }
 
@@ -43,8 +44,7 @@ export function uncPath({ distro, cwd }: Target) {
 }
 
 export function wslTarget(path: string): Target | undefined {
-  const normalized = path.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/iu, '\\\\')
-  const found = normalized.match(/^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)(\\.*)?$/iu)
+  const found = matchWslPath(path)
   if (!found) return undefined
   const distro = found[1]!
   if (!validDistro(distro)) throw new Error('工作区的 WSL 发行版名称无效。')

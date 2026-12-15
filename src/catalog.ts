@@ -1,11 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { SkillRegistry, SkillViewOptions } from '@deepseek-ai/dsh-skill'
-import { wslTarget } from './paths.js'
+import { uncPath, wslTarget } from './paths.js'
 import type { Workspaces } from './workspaces.js'
 
-// The desktop "/" menu asks the session controller for skills using only the
-// Windows cwd. Its dedicated Cordis scope shares the original registry and
-// preset scope, including for a saved session that has no live agent yet.
+// Typert invokes SessionSkillCatalog.list with the gateway's context, even
+// for a saved session without a live agent. Preserve the preset scope.
 export function bindSkillCatalog(ctx: Context, workspaces: Pick<Workspaces, 'register'>) {
   const root = ctx[Context.root]
   if (ctx[Context.isolate].skills === root[Context.isolate].skills) return
@@ -22,6 +21,18 @@ export function bindSkillCatalog(ctx: Context, workspaces: Pick<Workspaces, 'reg
       // Match dsh-tool-skill's visibility rules when allowHostSwitch is false.
       return items.filter(({ resourceBase: base }) =>
         !base || base.kind === 'url' || (base.kind === 'directory' && base.host === host))
+        .map(skill => {
+          // The desktop preview reads files through Windows. The skill tool
+          // and slash invocation still use the unmodified Linux registry.
+          if (skill.resourceBase?.kind !== 'directory' || !skill.path?.startsWith('/')) return skill
+          try {
+            return { ...skill, path: uncPath({ distro: target.distro, cwd: skill.path }) }
+          } catch {
+            // Linux-only filenames can still be invoked without a preview.
+            const { path, ...summary } = skill
+            return summary
+          }
+        })
     },
   }
   ctx.provide('skills', catalog)

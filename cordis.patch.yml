@@ -1,7 +1,7 @@
-# The desktop skill picker reads skills.list through the session controller.
-# Only this consumer needs the UNC-to-host lookup adapter.
-- id: session-controller
-  name: '@deepseek-ai/dsh-api-session-controller'
+# The gateway rebinds the skills/list receiver to its invocation context.
+# Isolating the controller that declared it does not affect that context.
+- id: typert-gateway
+  name: '@deepseek-ai/dsh-api-gateway'
   isolate:
     skills: dsh-wsl-catalog
 - id: agent-loop

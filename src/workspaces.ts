@@ -42,6 +42,21 @@ export class Workspaces {
     this.connections.clear()
   }
 
+  async migrateTitles() {
+    for (const workspace of this.ctx.workspaceRegistry.list()) {
+      if (this.lifetime.signal.aborted) return
+      try {
+        const target = wslTarget(workspace.path)
+        if (!target) continue
+        const title = posix.basename(target.cwd) || '/'
+        // v0.1.0 generated this exact title. Leave user renames untouched.
+        if (workspace.title === `${title} · WSL ${target.distro}`) await workspace.setTitle(title)
+      } catch (error) {
+        this.ctx.logger.warn('无法更新 WSL 工作区名称 %s', String(error))
+      }
+    }
+  }
+
   status(distro: string): ConnectionStatus {
     return this.connections.get(hostId(distro)) ?? {}
   }
@@ -83,29 +98,42 @@ export class Workspaces {
     return { ...result, path: linuxPath(result.path), home: caps.home, sandbox: caps.sandbox.enforcement === 'full', warning }
   }
 
-  async add(distro: string, path: string, signal: AbortSignal): Promise<WorkspaceResult> {
+  private async selection(distro: string, path: string, signal: AbortSignal) {
     const { path: cwd, warning } = await this.directory(distro, path, false, signal)
     signal.throwIfAborted()
     this.lifetime.signal.throwIfAborted()
+    const target = { distro, cwd }
+    // Windows realpath keeps the two WSL server aliases distinct.
+    const existing = this.ctx.workspaceRegistry.list().find(workspace => {
+      const candidate = wslTarget(workspace.path)
+      return candidate && sameTarget(candidate, target)
+    })
+    return { cwd, path: existing?.path ?? uncPath(target), existing, warning }
+  }
+
+  // Native directory flows own workspace creation and session selection.
+  async pick(distro: string, requested: string, signal: AbortSignal) {
+    const { path, warning } = await this.selection(distro, requested, signal)
+    return { path, warning }
+  }
+
+  // Keep the original add endpoint for clients loaded before an upgrade.
+  async add(distro: string, path: string, signal: AbortSignal): Promise<WorkspaceResult> {
+    const { path: picked, cwd, existing, warning } = await this.selection(distro, path, signal)
+    if (existing) return { created: false, title: existing.title, path: picked, warning }
     const key = hostId(distro) + '/' + cwd
     const inflight = this.pending.get(key)
     if (inflight) return { ...await inflight, created: false }
-    const operation = this.create(distro, cwd).then(result => warning ? { ...result, warning } : result)
+    const operation = this.create(picked, cwd).then(result => warning ? { ...result, warning } : result)
     this.pending.set(key, operation)
     try { return await operation } finally { this.pending.delete(key) }
   }
 
-  private async create(distro: string, cwd: string) {
+  private async create(path: string, cwd: string) {
     const registry = this.ctx.workspaceRegistry
-    const target = { distro, cwd }
-    const path = uncPath(target)
-    // Windows realpath keeps the two WSL server aliases distinct.
-    const existing = registry.list().find(workspace => {
-      const candidate = wslTarget(workspace.path)
-      return candidate && sameTarget(candidate, target)
-    }) ?? await registry.resolveByPath(path)
+    const existing = await registry.resolveByPath(path)
     this.lifetime.signal.throwIfAborted()
-    const workspace = existing ?? await registry.create(path, `${posix.basename(cwd) || '/'} · WSL ${distro}`)
+    const workspace = existing ?? await registry.create(path, posix.basename(cwd) || '/')
     return { created: !existing, title: workspace.title, path: workspace.path }
   }
 }

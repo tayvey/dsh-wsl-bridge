@@ -21,6 +21,8 @@ import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { join } from 'node:path'
 import { Workspaces } from '../lib/workspaces.js'
 import { bindSessions } from '../lib/sessions.js'
+import { bindSkillCatalog } from '../lib/catalog.js'
+import { catalogContexts } from './catalog.mjs'
 import * as Bridge from '../lib/index.js'
 
 export async function harness({ discover, transport, stateDir, tools } = {}) {
@@ -49,13 +51,15 @@ export async function harness({ discover, transport, stateDir, tools } = {}) {
     await ctx.plugin(ToolSkill)
     let route
     const terminalScope = Symbol('dsh-wsl-terminals')
-    const catalogContext = ctx.isolate('skills').isolate('subprocess', terminalScope)
+    const { bridge, catalog } = catalogContexts(ctx)
+    const catalogContext = bridge.isolate('subprocess', terminalScope)
     if (stateDir && process.platform === 'win32') {
       ctx.provide('connection', { fetch: { register(value) { route = value } } })
       await catalogContext.plugin(Bridge)
     } else {
       const workspaces = new Workspaces(ctx, discover, transport)
       ctx.effect(() => () => workspaces.dispose())
+      bindSkillCatalog(catalogContext, workspaces)
       bindSessions(ctx, workspaces)
       route = { path: '/api/dsh-wsl-bridge/workspaces', fetch: Bridge.controller(workspaces) }
     }
@@ -64,7 +68,7 @@ export async function harness({ discover, transport, stateDir, tools } = {}) {
     let serial = 0
     return {
       ctx,
-      catalog: () => catalogContext.get('skills'),
+      catalog,
       async request(body, signal) {
         const request = new Request('http://localhost' + route.path, {
           signal, ...body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {},

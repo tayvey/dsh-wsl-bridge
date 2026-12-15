@@ -7,12 +7,27 @@ import pkg from '../package.json' with { type: 'json' }
 
 const api = 'https://api.github.com/repos/tayvey/dsh-wsl-bridge'
 
-async function renderSettings(t, { github = () => new Response(null, { status: 404 }), manager, workspace } = {}) {
+const flows = ['sidebar.workspaces.directoryFlow', 'conversation.hero.workspace.directoryFlow', 'workspace.picker.directoryFlow']
+const primitives = {
+  Modal: ({ title, children, footer, onClose }) => React.createElement('div', { role: 'dialog', 'aria-label': title },
+    React.createElement('button', { onClick: onClose }, '关闭'), children, footer),
+  IconFolderCloseRegular: () => React.createElement('svg'),
+  Button: ({ size, variant, ...props }) => React.createElement('button', props),
+}
+
+async function renderSettings(t, { github = () => new Response(null, { status: 404 }), manager, workspace, access = true } = {}) {
   const dom = new JSDOM('<main></main>', { url: 'https://example.test/desktop/' })
   const { window } = dom
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
   const root = createRoot(window.document.querySelector('main'))
-  let dispose
+  const disposers = []
+  const dispose = () => { while (disposers.length) disposers.pop()() }
+  const subscribers = new Set()
+  let items = []
+  const setWorkspaces = rows => {
+    items = rows
+    for (const update of subscribers) update()
+  }
   t.after(async () => {
     await act(() => root.unmount())
     dispose()
@@ -27,13 +42,31 @@ async function renderSettings(t, { github = () => new Response(null, { status: 4
   window.__ModuleLoader__ = {
     load({ id, factory }) {
       assert.equal(id, pkg.name)
-      const plugin = factory(name => { assert.equal(name, 'react'); return React })
+      const plugin = factory(name => {
+        if (name === 'react') return React
+        assert.equal(name, '@deepseek-ai/dsh-client-ui-primitives/client')
+        return primitives
+      })
       plugin.apply({
         get(name) { assert.equal(name, 'remote.pluginManager'); return manager },
-        effect(start) { dispose = start() },
+        effect(start) { disposers.push(start()) },
+        remoteAccess: {
+          whenAccess(action, mount) {
+            assert.equal(action, 'directoryPicker/pick')
+            if (access) disposers.push(...mount())
+          },
+        },
+        workspaces: { list: {
+          getSnapshot: () => ({ items }),
+          subscribe(listener) { subscribers.add(listener); return () => subscribers.delete(listener) },
+        } },
         slots: {
           inject: (_, mount) => mount(),
-          register: ({ name }, component) => { entries[name] = component; return () => {} },
+          register: ({ name, priority }, component) => {
+            if (flows.includes(name)) assert(priority < 0)
+            entries[name] = component
+            return () => { delete entries[name] }
+          },
         },
       })
     },
@@ -51,10 +84,11 @@ async function renderSettings(t, { github = () => new Response(null, { status: 4
     assert.equal(url.pathname, '/desktop/api/dsh-wsl-bridge/workspaces')
     assert.equal(options.mode, 'same-origin')
     const body = options.body && JSON.parse(options.body)
+    requests.push(body ?? 'list')
     if (!body) return Response.json({ distros: ['Arch', 'Ubuntu'] })
-    requests.push(body)
     if (workspace) return workspace(body, options.signal)
-    if (body.op === 'add') return Response.json({ created: true, title: 'demo · WSL Arch' })
+    if (body.op === 'pick') return Response.json({ path: '\\\\wsl.localhost\\Arch\\home\\me\\demo' })
+    assert.equal(body.op, 'browse')
     return Response.json({ path: body.path === '~' ? '/home/me' : body.path, home: '/home/me',
       folders: ['demo'], sandbox: true, ripgrep: true })
   }
@@ -66,17 +100,99 @@ async function renderSettings(t, { github = () => new Response(null, { status: 4
     assert(node && !node.disabled, text)
     node.click()
   })
-  return { root, requests, checks, click, open, dispose }
+  const picked = []
+  const owner = {
+    open: true, busy: false, onPicked: path => picked.push(path), onCancel: () => picked.push(null),
+    onError: assert.fail,
+    renderFactorySlot(name, props, options) {
+      assert.equal(name, 'directory.browser')
+      assert.deepEqual(options, { fallback: null })
+      const { renderFactorySlot, ...expected } = owner
+      assert.deepEqual(props, expected)
+      return 'native picker'
+    },
+  }
+  const flow = (name = flows[0], props = {}) => act(async () =>
+    root.render(React.createElement(entries[name], { ...owner, ...props })))
+  const openWsl = async () => { await flow(); await click('WSL 2 工作区') }
+  return { root, requests, checks, click, open, dispose, flow, openWsl, picked, entries, setWorkspaces, subscribers }
 }
+
+test('all native workspace entry points can delegate to the original picker without probing WSL', async t => {
+  const { requests, flow, click, picked } = await renderSettings(t)
+  assert.equal(document.querySelector('input'), null)
+  for (const name of flows) {
+    await flow(name)
+    assert.equal(document.querySelector('[role=dialog]').ariaLabel, '添加工作区')
+    await click('本机文件夹')
+    assert.equal(document.body.textContent, 'native picker')
+    await flow(name, { open: false })
+    assert.equal(document.body.textContent, '')
+  }
+  await flow()
+  await click('关闭')
+  assert.deepEqual(picked, [null])
+  assert.deepEqual(requests, [])
+})
+
+test('without directory picker access the plugin leaves all directory flows alone', async t => {
+  const { entries } = await renderSettings(t, { access: false })
+  assert.deepEqual(Object.keys(entries).sort(), ['settings.section', 'settings.section.icon'])
+})
+
+test('remote icons track workspace IDs, keep native folder and hover controls intact, and unload', async t => {
+  const { setWorkspaces, dispose, subscribers } = await renderSettings(t)
+  const style = document.querySelector('style[data-dsh-wsl="folders"]')
+  const row = (id, icon) => '<div data-row-key="workspace:' + id + '"><span><svg data-icon="dsw-icon-' +
+    icon + '-regular"><use /></svg></span><span><svg data-icon="dsw-icon-triangle-right-fill-regular" /></span></div>'
+  const sidebar = document.createElement('aside')
+  sidebar.dataset.slot = 'sidebar.workspaces'
+  sidebar.innerHTML = row('linux', 'folder-open') + row('pc', 'folder-close') + row('other', 'folder-close')
+  document.body.append(sidebar)
+  const linux = { workspaceId: 'linux', title: 'app', path: '//wsl.localhost/Arch/home/me/app' }
+  const pc = { workspaceId: 'pc', title: 'app', path: 'D:\\app' }
+  const other = { workspaceId: 'other', title: 'renamed', path: '\\\\?\\UNC\\wsl$\\Ubuntu\\tmp' }
+  setWorkspaces([linux, pc, other])
+  const matching = () => [...document.querySelectorAll(style.sheet.cssRules[0].selectorText)]
+    .map(icon => icon.closest('[data-row-key]').dataset.rowKey)
+  assert.deepEqual(matching(), ['workspace:linux', 'workspace:other'])
+  setWorkspaces([pc, other])
+  assert.deepEqual(matching(), ['workspace:other'])
+  setWorkspaces([pc])
+  assert.equal(style.textContent, '')
+  dispose()
+  assert.equal(subscribers.size, 0)
+  assert.equal(style.isConnected, false)
+})
+
+test('going back cancels pending requests and a withdrawn picker ignores a late selection', async t => {
+  const signals = []
+  const pending = Promise.withResolvers()
+  const { flow, openWsl, click, picked } = await renderSettings(t, { workspace(body, signal) {
+    signals.push(signal)
+    return pending.promise
+  } })
+  await openWsl()
+  await click('浏览')
+  await click('返回')
+  assert(signals[0].aborted)
+  await click('WSL 2 工作区')
+  await click('添加工作区')
+  await flow(flows[0], { open: false })
+  assert(signals[1].aborted)
+  await act(async () => pending.resolve(Response.json({ path: '//wsl$/Arch/tmp' })))
+  assert.deepEqual(picked, [])
+})
 
 test('a slow first connection shows per-distro progress, supports cancellation and can be retried', async t => {
   let pending
-  const { click, requests } = await renderSettings(t, { workspace(body, signal) {
+  const { click, requests, openWsl, picked } = await renderSettings(t, { workspace(body, signal) {
     if (body.op === 'status') return Response.json({ progress: '正在下载 Node.js · 10 / 56 MB' })
-    if (pending) return Response.json({ created: true, title: 'demo', warning: '无法下载 ripgrep。' })
+    if (pending) return Response.json({ path: '//wsl$/Arch/tmp', warning: '无法下载 ripgrep。' })
     pending = signal
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
   } })
+  await openWsl()
   await click('浏览')
   await act(async () => new Promise(resolve => setTimeout(resolve, 600)))
   assert.deepEqual(requests.at(-1), { op: 'status', distro: 'Arch' })
@@ -85,27 +201,31 @@ test('a slow first connection shows per-distro progress, supports cancellation a
   assert.equal(pending.aborted, true)
   assert.doesNotMatch(document.body.textContent, /正在下载/)
   await click('添加工作区')
-  assert.match(document.body.textContent, /已添加/)
+  assert.deepEqual(picked, [])
   assert.match(document.body.textContent, /无法下载 ripgrep/)
+  await click('继续添加')
+  assert.deepEqual(picked, ['//wsl$/Arch/tmp'])
 })
 
 test('an unavailable update repository does not prevent browsing, adding or switching distros', async t => {
-  const { requests, checks, click } = await renderSettings(t)
+  const { requests, checks, click, openWsl, picked } = await renderSettings(t)
   assert.deepEqual(checks, ['/tags?per_page=100&page=1'])
   assert.match(document.body.textContent, /GitHub 404/)
+  assert.deepEqual(requests, [])
+  await openWsl()
   await click('浏览')
   await click('demo')
   assert.equal(window.document.querySelector('input').value, '/home/me/demo')
   await click('添加工作区')
-  assert.deepEqual(requests.at(-1), { op: 'add', distro: 'Arch', path: '/home/me/demo' })
-  assert.match(document.body.textContent, /已添加/)
+  assert.deepEqual(requests.at(-1), { op: 'pick', distro: 'Arch', path: '/home/me/demo' })
+  assert.deepEqual(picked, ['\\\\wsl.localhost\\Arch\\home\\me\\demo'])
   await act(async () => {
     const select = window.document.querySelector('select')
     select.value = 'Ubuntu'
     select.dispatchEvent(new window.Event('change', { bubbles: true }))
   })
   assert.equal(window.document.querySelector('input').value, '~')
-  assert.doesNotMatch(document.body.textContent, /已添加/)
+  assert.equal(document.querySelector('.dsh-wsl-list'), null)
   assert.equal(checks.length, 1)
 })
 
@@ -300,11 +420,12 @@ test('a failed installation reports the actual plugin manager recovery outcome',
 
 test('a pending GitHub check does not block WSL and is aborted on plugin disposal', async t => {
   let signal
-  const { click, dispose } = await renderSettings(t, { github: (_, options) => {
+  const { click, dispose, openWsl } = await renderSettings(t, { github: (_, options) => {
     signal = options.signal
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
   } })
   assert.equal(signal.aborted, false)
+  await openWsl()
   await click('浏览')
   assert.equal(document.querySelector('input').value, '/home/me')
   await act(async () => dispose())

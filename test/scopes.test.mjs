@@ -4,36 +4,40 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { bindSkillCatalog } from '../lib/catalog.js'
 import { bindTerminals } from '../lib/terminal.js'
+import { catalogContexts } from './catalog.mjs'
 
-test('only the desktop picker translates UNC requests and hides skills with Windows-only resources', async t => {
+test('skills/list uses the gateway scope for UNC requests and keeps the original Linux definition', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const lookups = []
+  const linux = { name: 'linux', path: '/home/me/.agents/skills/demo/SKILL.md',
+    resourceBase: { kind: 'directory', host: 'wsl2:arch', path: '/home/me/.agents/skills/demo' } }
   const provider = {
     async list(options) {
       lookups.push(options)
       return [
         { name: 'win', resourceBase: { kind: 'directory', path: 'C:\\skills' } },
-        { name: 'linux', resourceBase: { kind: 'directory', host: 'wsl2:arch', path: '/home/me/.agents/skills/demo' } },
+        linux,
         { name: 'builtin' },
       ]
     },
   }
   ctx.provide('skills', provider)
-  const label = Symbol('catalog')
-  const picker = ctx.isolate('skills', label)
-  bindSkillCatalog(ctx.isolate('skills', label), {
+  const { bridge, catalog } = catalogContexts(ctx)
+  bindSkillCatalog(bridge, {
     async register(distro) { assert.equal(distro, 'Arch'); return 'wsl2:arch' },
   })
   const scope = {}
   const options = { cwd: '//wsl$/Arch/home/me/app', scope }
-  const items = await picker.get('skills').list(options)
+  const items = await catalog().list(options)
   assert.deepEqual(items.map(item => item.name), ['linux', 'builtin'])
+  assert.equal(items[0].path, String.raw`\\wsl.localhost\Arch\home\me\.agents\skills\demo\SKILL.md`)
+  assert.equal(linux.path, '/home/me/.agents/skills/demo/SKILL.md')
   assert.deepEqual(lookups[0], { host: 'wsl2:arch', cwd: '/home/me/app', scope })
   assert.equal(lookups[0].scope, scope)
   assert.equal(ctx.get('skills'), provider)
   const local = { cwd: 'D:\\project' }
-  assert.equal((await picker.get('skills').list(local)).length, 3)
+  assert.equal((await catalog().list(local)).length, 3)
   assert.equal(lookups[1], local)
 })
 

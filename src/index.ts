@@ -12,7 +12,7 @@ export const inject = ['connection', 'workspaceRegistry', 'execHosts', 'toolExec
 
 const distro = z.string().min(1).max(256)
 const action = z.union([z.object({
-  op: z.enum(['browse', 'add']),
+  op: z.enum(['browse', 'pick', 'add']),
   distro,
   path: z.string().min(1).max(4096),
 }).strict(), z.object({ op: z.literal('status'), distro }).strict()])
@@ -32,9 +32,9 @@ export function controller(workspaces: Workspaces) {
       if (!parsed.success) throw new Error('请先选择发行版并填写目录。')
       if (parsed.data.op === 'status') return Response.json(workspaces.status(parsed.data.distro), { headers })
       const { op, distro, path } = parsed.data
-      const value = op === 'add'
-        ? await workspaces.add(distro, path, signal)
-        : await workspaces.directory(distro, path, true, signal)
+      const value = op === 'browse'
+        ? await workspaces.directory(distro, path, true, signal)
+        : await workspaces[op](distro, path, signal)
       return Response.json(value, { headers })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -43,13 +43,14 @@ export function controller(workspaces: Workspaces) {
   }
 }
 
-export function apply(ctx: Context) {
+export async function apply(ctx: Context) {
   const workspaces = new Workspaces(ctx)
   ctx.effect(() => () => workspaces.dispose(), 'dsh-wsl-bridge: execution hosts')
   if (process.platform === 'win32') {
     bindSkillCatalog(ctx, workspaces)
     bindTerminals(ctx)
     bindSessions(ctx, workspaces)
+    await workspaces.migrateTitles().catch(error => ctx.logger.warn('无法读取旧版工作区名称 %s', String(error)))
   }
   ctx.connection.fetch.register({
     path: route, methods: ['GET', 'POST'], requestBody: 'buffered', fetch: controller(workspaces),
